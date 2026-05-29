@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Потоковый шифр (RSA-генератор)</title>
+<style>
+    body { 
+        font-family: 'Inter', 'Segoe UI', sans-serif; 
+        background-color: #0f172a; 
+        color: #e2e8f0; 
+        padding: 40px 20px; 
+    }
+    .window-container { 
+        max-width: 850px; margin: auto; 
+        background: #1e293b; 
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3); 
+        border-radius: 16px; 
+        border: 1px solid #334155;
+        overflow: hidden; 
+    }
+    .tab-header { display: flex; background: #0f172a; border-bottom: 2px solid #334155; }
+    .tab-btn { 
+        flex: 1; padding: 20px; border: none; 
+        background: #0f172a; color: #94a3b8; 
+        cursor: pointer; font-size: 15px; font-weight: 600; 
+        transition: 0.4s;
+    }
+    .tab-btn:hover { background: #1e293b; color: #f8fafc; }
+    .tab-btn.active { 
+        background: #1e293b; color: #38bdf8; 
+        border-bottom: 3px solid #38bdf8;
+    }
+    .tab-content { padding: 30px; display: none; }
+    .tab-content.active { display: block; animation: fadeIn 0.5s; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    
+    .form-group { margin-bottom: 20px; }
+    label { display: block; margin-bottom: 8px; color: #94a3b8; font-size: 0.9em; text-transform: uppercase; letter-spacing: 1px; }
+    input, textarea { 
+        width: 100%; padding: 12px; 
+        background: #0f172a; border: 1px solid #475569; 
+        border-radius: 8px; color: #f8fafc; font-family: 'Consolas', monospace;
+    }
+    button { 
+        background: linear-gradient(135deg, #6366f1, #38bdf8); 
+        color: white; border: none; padding: 14px 25px; 
+        cursor: pointer; border-radius: 8px; font-weight: bold; 
+        transition: 0.3s; width: 100%;
+    }
+    button:hover { filter: brightness(1.2); box-shadow: 0 0 15px rgba(56, 189, 248, 0.4); }
+    .metrics { 
+        margin-top: 25px; padding: 15px; 
+        background: #0f172a; border-left: 4px solid #38bdf8; 
+        border-radius: 4px; font-family: monospace;
+    }
+</style>
+</head>
+<body>
+
+<div class="window-container">
+    <div class="tab-header">
+        <button class="tab-btn active" onclick="openTab(event, 'rsa-gen')">Окно 1: RSA Генератор</button>
+        <button class="tab-btn" onclick="openTab(event, 'rsa-cipher')">Окно 2: Потоковое Шифрование</button>
+    </div>
+
+    <div id="rsa-gen" class="tab-content active">
+        <div class="form-group">
+            <label>Простое число p (512 бит):</label>
+            <input type="text" id="rsaP" placeholder="Введите простое число p...">
+        </div>
+        <div class="form-group">
+            <label>Простое число q (512 бит):</label>
+            <input type="text" id="rsaQ" placeholder="Введите простое число q...">
+        </div>
+        <div class="form-group">
+            <label>Экспонента e:</label>
+            <input type="text" id="rsaE" placeholder="Например: 65537">
+        </div>
+        <div class="form-group">
+            <label>Начальное значение (Seed) x0:</label>
+            <input type="text" id="rsaX0" placeholder="Введите начальное число...">
+        </div>
+        <button onclick="testRSAGen()">Тестовая генерация (10 чисел)</button>
+        <div class="form-group" style="margin-top: 15px;">
+            <label>Результат генерации (mod 256):</label>
+            <textarea id="genOutput" rows="3" readonly></textarea>
+        </div>
+    </div>
+
+    <div id="rsa-cipher" class="tab-content">
+        <div class="form-group">
+            <label>Входные данные (Текст или Base64):</label>
+            <textarea id="inputText" rows="5" placeholder="Введите текст..."></textarea>
+        </div>
+        <button onclick="runRSACipher(false)" style="background:#28a745;">Зашифровать</button>
+        <button onclick="runRSACipher(true)" style="background:#17a2b8;">Расшифровать</button>
+        
+        <div class="form-group" style="margin-top: 15px;">
+            <label>Результат:</label>
+            <textarea id="outputText" rows="5" readonly></textarea>
+        </div>
+        <div id="metrics" class="metrics" style="display: none;"></div>
+    </div>
+</div>
+
+<script>
+function openTab(evt, tabName) {
+    let i, tabcontent, tablinks;
+    tabcontent = document.getElementsByClassName("tab-content");
+    for (i = 0; i < tabcontent.length; i++) tabcontent[i].style.display = "none";
+    tablinks = document.getElementsByClassName("tab-btn");
+    for (i = 0; i < tablinks.length; i++) tablinks[i].className = tablinks[i].className.replace(" active", "");
+    document.getElementById(tabName).style.display = "block";
+    evt.currentTarget.className += " active";
+}
+
+function power(base, exp, mod) {
+    let res = 1n;
+    base = base % mod;
+    while (exp > 0n) {
+        if (exp % 2n === 1n) res = (res * base) % mod;
+        base = (base * base) % mod;
+        exp = exp / 2n;
+    }
+    return res;
+}
+
+function getNextBit(x, e, n) {
+    let nextX = power(x, e, n);
+    let bit = Number(nextX % 2n);
+    return { bit, nextX };
+}
+
+function testRSAGen() {
+    try {
+        const p = BigInt(document.getElementById('rsaP').value);
+        const q = BigInt(document.getElementById('rsaQ').value);
+        const e = BigInt(document.getElementById('rsaE').value);
+        let x = BigInt(document.getElementById('rsaX0').value);
+        const n = p * q;
+        
+        let out = [];
+        for(let i=0; i<10; i++) {
+            let byteVal = 0;
+            for(let b=0; b<8; b++) {
+                let res = getNextBit(x, e, n);
+                x = res.nextX;
+                byteVal = (byteVal << 1) | res.bit;
+            }
+            out.push(byteVal);
+        }
+        document.getElementById('genOutput').value = out.join(', ');
+    } catch(err) { alert("Ошибка в числах! Проверьте формат."); }
+}
+
+function runRSACipher(isDecrypt) {
+    const input = document.getElementById('inputText').value;
+    if (!input) return;
+
+    try {
+        const p = BigInt(document.getElementById('rsaP').value);
+        const q = BigInt(document.getElementById('rsaQ').value);
+        const e = BigInt(document.getElementById('rsaE').value);
+        let x = BigInt(document.getElementById('rsaX0').value);
+        const n = p * q;
+
+        let t0 = performance.now();
+        let inputBytes;
+
+        if (isDecrypt) {
+            let binary = atob(input);
+            inputBytes = new Uint8Array(binary.length);
+            for(let i=0; i<binary.length; i++) inputBytes[i] = binary.charCodeAt(i);
+        } else {
+            inputBytes = new TextEncoder().encode(input);
+        }
+
+        let outputBytes = new Uint8Array(inputBytes.length);
+        for(let i=0; i<inputBytes.length; i++) {
+            let byteGamma = 0;
+            for(let b=0; b<8; b++) {
+                let res = getNextBit(x, e, n);
+                x = res.nextX;
+                byteGamma = (byteGamma << 1) | res.bit;
+            }
+            outputBytes[i] = inputBytes[i] ^ byteGamma;
+        }
+
+        let t1 = performance.now();
+        let finalResult = "";
+        if (isDecrypt) {
+            finalResult = new TextDecoder().decode(outputBytes);
+        } else {
+            finalResult = btoa(String.fromCharCode(...outputBytes));
+        }
+
+        document.getElementById('outputText').value = finalResult;
+        const m = document.getElementById('metrics');
+        m.style.display = "block";
+        m.innerHTML = `<b>Метрики:</b><br>Время: ${(t1-t0).toFixed(4)} мс<br>Размер: ${inputBytes.length} байт<br>Генерация: 8 бит на 1 байт гаммы`;
+
+    } catch(err) { 
+        console.error(err);
+        alert("Ошибка выполнения: " + err.message); 
+    }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>RC4 Crypto Engine (n=6)</title>
+<style>
+    :root { --bg: #0d1117; --panel: #161b22; --accent: #58a6ff; --text: #c9d1d9; }
+    body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 800px; margin: auto; background: var(--panel); border: 1px solid #30363d; border-radius: 12px; overflow: hidden; }
+    .tab-header { display: flex; border-bottom: 1px solid #30363d; }
+    .tab-btn { flex: 1; padding: 15px; border: none; background: #0d1117; color: #8b949e; cursor: pointer; font-weight: bold; }
+    .tab-btn.active { background: var(--panel); color: var(--accent); border-bottom: 2px solid var(--accent); }
+    .tab-content { padding: 25px; display: none; }
+    .tab-content.active { display: block; }
+    .form-group { margin-bottom: 20px; }
+    label { display: block; margin-bottom: 8px; font-size: 0.85em; color: #8b949e; }
+    input, textarea { width: 100%; padding: 12px; background: #010409; border: 1px solid #30363d; border-radius: 6px; color: white; font-family: 'Courier New', monospace; }
+    button { background: var(--accent); color: white; border: none; padding: 12px 20px; cursor: pointer; border-radius: 6px; font-weight: bold; width: 48%; }
+    button:hover { opacity: 0.9; }
+    .metrics { margin-top: 20px; padding: 15px; background: #0d1117; border-left: 3px solid var(--accent); font-family: monospace; }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <div class="tab-header">
+        <button class="tab-btn active" onclick="openTab(event, 'generator')">ГЕНЕРАТОР ПСП</button>
+        <button class="tab-btn" onclick="openTab(event, 'cipher')">ШИФРОВАНИЕ RC4</button>
+    </div>
+
+    <div id="generator" class="tab-content active">
+        <div class="form-group">
+            <label>Разрядность n:</label>
+            <input type="number" value="6" readonly>
+        </div>
+        <div class="form-group">
+            <label>Секретный ключ (числа через запятую):</label>
+            <input type="text" id="paramKey" value="1, 11, 21, 31, 41, 51">
+        </div>
+        <button onclick="generateSequence()">ГЕНЕРИРОВАТЬ</button>
+        <textarea id="genOutput" rows="4" style="margin-top:20px" readonly placeholder="Результат..."></textarea>
+    </div>
+
+    <div id="cipher" class="tab-content">
+        <div class="form-group">
+            <label>Текст (Base64 для расшифровки):</label>
+            <textarea id="inputText" rows="5"></textarea>
+        </div>
+        <button onclick="processData(false)">ЗАШИФРОВАТЬ</button>
+        <button onclick="processData(true)" style="background:#238636">РАСШИФРОВАТЬ</button>
+        <textarea id="outputText" rows="5" style="margin-top:20px" readonly placeholder="Результат..."></textarea>
+        <div id="cipherMetrics" class="metrics" style="display:none"></div>
+    </div>
+</div>
+
+<script>
+function openTab(evt, tabName) {
+    document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
+    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+    document.getElementById(tabName).style.display = 'block';
+    evt.currentTarget.classList.add('active');
+}
+
+class RC4 {
+    constructor(n, keyArray) {
+        this.n = n;
+        this.mod = Math.pow(2, n);
+        this.S = Array.from({length: this.mod}, (_, i) => i);
+        let j = 0;
+        for (let i = 0; i < this.mod; i++) {
+            j = (j + this.S[i] + keyArray[i % keyArray.length]) % this.mod;
+            [this.S[i], this.S[j]] = [this.S[j], this.S[i]];
+        }
+        this.i = 0; this.j = 0;
+    }
+    next() {
+        this.i = (this.i + 1) % this.mod;
+        this.j = (this.j + this.S[this.i]) % this.mod;
+        [this.S[this.i], this.S[this.j]] = [this.S[this.j], this.S[this.i]];
+        return this.S[(this.S[this.i] + this.S[this.j]) % this.mod];
+    }
+}
+
+function generateSequence() {
+    let key = document.getElementById('paramKey').value.split(',').map(Number);
+    let rc4 = new RC4(6, key);
+    let res = Array.from({length: 20}, () => rc4.next());
+    document.getElementById('genOutput').value = res.join(', ');
+}
+
+function processData(isDecrypt) {
+    let key = document.getElementById('paramKey').value.split(',').map(Number);
+    let input = document.getElementById('inputText').value;
+    if (!input) return;
+
+    let t0 = performance.now();
+    let rc4 = new RC4(6, key);
+    let inputBytes = isDecrypt ? Uint8Array.from(atob(input), c => c.charCodeAt(0)) : new TextEncoder().encode(input);
+    
+    let outputBytes = new Uint8Array(inputBytes.length);
+    let bitBuffer = 0, bitCount = 0;
+    
+    for (let i = 0; i < inputBytes.length; i++) {
+        let byteGamma = 0;
+        for (let b = 0; b < 8; b++) {
+            if (bitCount === 0) {
+                bitBuffer = rc4.next();
+                bitCount = 6;
+            }
+            byteGamma = (byteGamma << 1) | ((bitBuffer >> (bitCount - 1)) & 1);
+            bitCount--;
+        }
+        outputBytes[i] = inputBytes[i] ^ byteGamma;
+    }
+
+    let t1 = performance.now();
+    document.getElementById('outputText').value = isDecrypt ? new TextDecoder().decode(outputBytes) : btoa(String.fromCharCode(...outputBytes));
+    let m = document.getElementById('cipherMetrics');
+    m.style.display = "block";
+    m.innerHTML = `Время: ${(t1 - t0).toFixed(4)} мс | Размер: ${inputBytes.length} байт`;
+}
+</script>
+</body>
+</html>
